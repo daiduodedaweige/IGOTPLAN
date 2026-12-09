@@ -14,6 +14,8 @@ logs/
 /deploy/*.service
 /deploy/*.timer
 /deploy/*.env
+/deploy/windows.local.psd1
+/deploy/*.xml
 
 # Local AI tool history and caches
 /.aider.chat.history.md

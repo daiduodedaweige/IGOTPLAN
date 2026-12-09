@@ -6,11 +6,12 @@ const os = require("node:os");
 const { Store, HttpError } = require("./lib/store");
 const { validateState } = require("./state-model");
 const { CREDENTIALS_FILE, loadCredentials, createAuthenticator } = require("./lib/auth");
+const { inside } = require("./lib/paths");
+const { createLogger } = require("./lib/logger");
 
 const ROOT = __dirname;
 const MAX_BODY = 2 * 1024 * 1024;
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".moc3": "application/octet-stream" };
-function inside(filename, directory) { return filename === directory || filename.startsWith(directory + path.sep); }
 function json(res, status, value) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   res.end(JSON.stringify(value));
@@ -101,7 +102,7 @@ async function createApp(options = {}) {
     } catch (error) {
       const status = error.status ?? (error.code === "ENOENT" ? 404 : error instanceof URIError ? 400 : 500);
       if (status >= 500) logger.error(`请求失败 (${error.code || status})。`);
-      const message = status === 500 ? "服务器保存失败，请保留未保存内容并重试。" : status === 404 ? "文件不存在" : error instanceof URIError ? "路径编码无效" : error.message;
+      const message = status === 500 ? "本机服务保存失败，请保留未保存内容并重试。" : status === 404 ? "文件不存在" : error instanceof URIError ? "路径编码无效" : error.message;
       if (!res.headersSent && !res.destroyed) json(res, status, { error: message });
       else res.destroy();
     }
@@ -123,22 +124,36 @@ async function createApp(options = {}) {
 }
 if (require.main === module) {
   process.umask(0o077);
+  let logger = console;
   (async () => {
-    const app = await createApp();
+    if (process.env.LOG_DIR) {
+      const logDir = path.resolve(ROOT, process.env.LOG_DIR);
+      if (inside(ROOT, logDir) || inside(logDir, path.join(ROOT, "assets"))) throw new Error("日志目录不能是项目根目录、上级目录或静态资源目录");
+      logger = await createLogger(logDir);
+    }
+    const app = await createApp({ logger });
     const address = await app.listen();
-    console.log(`I GOT PLAN 已启动：http://${address.address}:${address.port}`);
-    console.log(`数据目录：${app.store.dir}`);
-    console.log(`访问认证已启用，凭据保存在数据目录的 ${CREDENTIALS_FILE}；在服务器终端运行 npm run credentials 查看。`);
+    const info = logger.info?.bind(logger) ?? logger.log.bind(logger);
+    info(`I GOT PLAN 已启动：http://${address.address}:${address.port}`);
+    info(`数据目录：${app.store.dir}`);
+    info(`访问认证已启用，凭据保存在数据目录的 ${CREDENTIALS_FILE}；${process.platform === "win32" ? "在另一个终端运行 scripts/local.ps1 credentials（完整命令见 README）" : "在本机终端运行 npm run credentials"} 查看。`);
     let stopping = false;
     const stop = async () => {
       if (stopping) return;
       stopping = true;
       const timer = setTimeout(() => process.exit(1), 15000).unref();
       try { await app.close(); clearTimeout(timer); process.exit(0); }
-      catch (error) { console.error(`停止失败：${error.message}`); process.exit(1); }
+      catch (error) { logger.error(`停止失败：${error.message}`); process.exit(1); }
     };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
-  })().catch((error) => { console.error(`启动失败：${error.message}`); process.exitCode = 1; });
+    if (process.platform === "win32") {
+      process.on("SIGBREAK", stop);
+      process.on("SIGHUP", stop);
+    }
+  })().catch((error) => {
+    logger.error(error.code === "EADDRINUSE" ? "启动失败：端口已被占用，请检查是否已启动本项目，或修改 PORT。" : `启动失败：${error.message}`);
+    process.exitCode = 1;
+  });
 }
 module.exports = { createApp };

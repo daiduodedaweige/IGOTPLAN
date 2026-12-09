@@ -1,0 +1,11 @@
+@{
+    # Copy to windows.local.psd1. Process environment variables take precedence.
+    HOST = '127.0.0.1'
+    PORT = '8000'
+    DATA_DIR = 'data'
+    BACKUP_KEEP = '30'
+    # NODE_PATH = 'C:\Program Files\nodejs\node.exe'
+    # BACKUP_DEST = 'E:\IGOTPLAN-backups'
+    # LOG_DIR = 'logs'
+    # API_URL = 'http://127.0.0.1:8000'
+}

@@ -10,6 +10,7 @@ const { promisify } = require("node:util");
 const { createApp } = require("../server");
 const { emptyState } = require("../state-model");
 const { loadCredentials, authorizationHeader } = require("../lib/auth");
+const { symlinkOrSkip } = require("./helpers");
 const exec = promisify(execFile);
 const ROOT = path.resolve(__dirname, "..");
 const quiet = { error() {}, warn() {} };
@@ -42,7 +43,7 @@ test("页面、静态资源和数据读写统一认证，错误凭据不会写�
   }
   await assert.rejects(fs.stat(path.join(dataDir, "state.json")), { code: "ENOENT" });
   const credentials = await loadCredentials(dataDir);
-  assert.equal((await fs.stat(path.join(dataDir, "access.json"))).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal((await fs.stat(path.join(dataDir, "access.json"))).mode & 0o777, 0o600);
   const headers = { Authorization: authorizationHeader(credentials) };
   assert.equal((await fetch(url, { headers })).status, 200);
   assert.equal((await fetch(url + "/api/state", { method: "PUT", headers: { ...headers, "Content-Type": "application/json" }, body })).status, 200);
@@ -79,16 +80,31 @@ test("损坏、不安全权限和符号链接凭据阻止启动，并释放数�
   await assert.rejects(start(), /访问凭据无效/);
   await assert.rejects(fs.stat(path.join(dataDir, ".writer-lock")), { code: "ENOENT" });
   await fs.writeFile(filename, valid);
-  await fs.chmod(filename, 0o644);
-  await assert.rejects(start(), /0600/);
-  await fs.chmod(filename, 0o600);
-  const other = path.join(root, "other.json");
-  await fs.rename(filename, other);
-  await fs.symlink(other, filename);
-  await assert.rejects(start(), { code: "ELOOP" });
-  assert.deepEqual(await fs.readFile(other), valid);
-  await fs.unlink(filename);
-  await fs.rename(other, filename);
+  await t.test("不安全的凭据权限被拒绝", async () => {
+    if (process.platform === "win32") {
+      await exec("icacls.exe", [filename, "/grant", "*S-1-1-0:(R)"], { windowsHide: true });
+      try { await assert.rejects(start(), /Windows 访问凭据权限不安全/); }
+      finally { await exec("icacls.exe", [filename, "/remove:g", "*S-1-1-0"], { windowsHide: true }); }
+    } else {
+      await fs.chmod(filename, 0o644);
+      try { await assert.rejects(start(), /0600/); }
+      finally { await fs.chmod(filename, 0o600); }
+    }
+    await assert.rejects(fs.stat(path.join(dataDir, ".writer-lock")), { code: "ENOENT" });
+  });
+  await t.test("符号链接凭据被拒绝", async (t) => {
+    const other = path.join(root, "other.json");
+    await fs.rename(filename, other);
+    try {
+      if (!await symlinkOrSkip(t, other, filename)) return;
+      await assert.rejects(start(), { code: "ELOOP" });
+      assert.deepEqual(await fs.readFile(other), valid);
+      await assert.rejects(fs.stat(path.join(dataDir, ".writer-lock")), { code: "ENOENT" });
+    } finally {
+      await fs.rm(filename, { force: true });
+      await fs.rename(other, filename);
+    }
+  });
   assert.ok(await start());
 });
 

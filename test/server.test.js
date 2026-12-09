@@ -11,6 +11,8 @@ const { once } = require("node:events");
 const { createApp } = require("../server");
 const { emptyState, parseImport } = require("../state-model");
 const { loadCredentials, authorizationHeader } = require("../lib/auth");
+const { Store } = require("../lib/store");
+const { symlinkOrSkip } = require("./helpers");
 const exec = promisify(execFile);
 const ROOT = path.resolve(__dirname, "..");
 const quiet = { error() {}, warn() {} };
@@ -56,8 +58,10 @@ test("保存后重启、换端口仍可读取完整记录，历史备份有界�
   const before = await client.get();
   assert.equal(before.revision, 4);
   assert.equal((await fs.readdir(path.join(dir, "backups"))).filter((name) => name.startsWith("revision-")).length, 2);
-  assert.equal((await fs.stat(dir)).mode & 0o777, 0o700);
-  assert.equal((await fs.stat(path.join(dir, "state.json"))).mode & 0o777, 0o600);
+  if (process.platform !== "win32") {
+    assert.equal((await fs.stat(dir)).mode & 0o777, 0o700);
+    assert.equal((await fs.stat(path.join(dir, "state.json"))).mode & 0o777, 0o600);
+  }
   await client.stop();
   client = await start();
   assert.deepEqual(await client.get(), before);
@@ -98,10 +102,12 @@ test("静态资源可访问，数据、源码、隐藏目录和路径穿越不�
   for (const name of ["/", "/script.js", "/state-model.js", "/assets/live2d/Tororo/Tororo.model3.json"]) assert.equal((await client.request(name)).status, 200);
   for (const name of ["/data/state.json", "/data/backups/", "/server.js", "/plan.md", "/package.json", "/.env", "/assets/%2e%2e/data/state.json", "/assets/%2e%2e/%2e%2e/etc/passwd", "/assets/%00"]) assert.notEqual(await client.raw(name), 200, name);
   assert.equal(await client.raw("/api/state", { Host: "evil.example" }), 403);
-  const symlink = path.join(ROOT, "assets", `igotplan-test-${path.basename(dir)}-${path.basename(path.dirname(dir))}`);
-  await fs.symlink(path.join(dir, "state.json"), symlink);
-  t.after(() => fs.rm(symlink, { force: true }));
-  assert.equal(await client.raw("/assets/" + path.basename(symlink)), 403);
+  await t.test("公开目录中的数据文件链接不能读取", async (t) => {
+    const symlink = path.join(ROOT, "assets", `igotplan-test-${path.basename(dir)}-${path.basename(path.dirname(dir))}`);
+    if (!await symlinkOrSkip(t, path.join(dir, "state.json"), symlink)) return;
+    t.after(() => fs.rm(symlink, { force: true }));
+    assert.equal(await client.raw("/assets/" + path.basename(symlink)), 403);
+  });
   assert.equal((await client.request("/api/state")).headers.get("cache-control"), "no-store");
 });
 
@@ -124,7 +130,24 @@ test("损坏文件不会回退空状态或被覆盖，启动后丢失文件也�
   await assert.rejects(fs.stat(path.join(dir, "state.json")), { code: "ENOENT" });
 });
 
-test("无写入权限时返回失败并保留原版本", async (t) => {
+test("替换文件失败时返回错误并保留原版本，重试可以保存", async (t) => {
+  const { start } = await fixture(t);
+  const client = await start();
+  await client.put(0, sample());
+  const rename = fs.rename;
+  const mocked = t.mock.method(fs, "rename", (source, destination) => {
+    if (destination === client.app.store.file) return Promise.reject(Object.assign(new Error("受控文件占用"), { code: "EACCES" }));
+    return rename(source, destination);
+  });
+  try {
+    assert.equal((await client.put(1, emptyState())).status, 500);
+    assert.deepEqual((await client.get()).state, sample());
+    assert.equal((await client.get()).revision, 1);
+  } finally { mocked.mock.restore(); }
+  assert.equal((await client.put(1, emptyState())).status, 200);
+});
+
+test("POSIX 无写入权限时保留原版本", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async (t) => {
   const { dir, start } = await fixture(t);
   const client = await start();
   await client.put(0, sample());
@@ -197,6 +220,62 @@ test("兼容 v1/v2 导入，拒绝未知版本和损坏记录", () => {
   assert.throws(() => parseImport({ schemaVersion: 999, state: sample() }));
   assert.throws(() => parseImport({ tasks: [null], rewards: [] }));
   assert.throws(() => parseImport({}));
+});
+
+test("同时回收同一死锁只有一个写入者，归档锁不能覆盖新锁", async (t) => {
+  const { dir, start } = await fixture(t);
+  const client = await start();
+  const owner = { ...client.app.store.owner };
+  await client.stop();
+  const dead = spawn(process.execPath, ["-e", ""], { windowsHide: true });
+  await once(dead, "exit");
+  owner.pid = dead.pid;
+  await fs.mkdir(path.join(dir, ".writer-lock"));
+  await fs.writeFile(path.join(dir, ".writer-lock", "owner.json"), JSON.stringify(owner));
+  const candidates = Array.from({ length: 4 }, () => new Store(dir, { logger: quiet }));
+  const attempts = await Promise.allSettled(candidates.map((store) => store.open()));
+  const winners = attempts.filter((result) => result.status === "fulfilled").map((result) => result.value);
+  try {
+    assert.equal(winners.length, 1);
+    const winner = winners[0];
+    assert.equal(JSON.parse(await fs.readFile(path.join(dir, ".writer-lock", "owner.json"))).token, winner.owner.token);
+    assert.equal(JSON.parse(await fs.readFile(path.join(dir, `.stale-lock-${owner.token}`, "owner.json"))).token, owner.token);
+    await assert.rejects(new Store(dir, { logger: quiet }).open(), /已有进程/);
+  } finally { for (const store of winners) await store.close(); }
+});
+
+test("其他主机、不完整及未知平台的锁均保留", async (t) => {
+  const { dir, start } = await fixture(t);
+  const client = await start();
+  const owner = { ...client.app.store.owner };
+  await client.stop();
+  const lock = path.join(dir, ".writer-lock");
+  await fs.mkdir(lock);
+  await assert.rejects(new Store(dir, { logger: quiet }).open(), /未完成的写入锁/);
+  for (const changed of [{ hostname: "another-host" }, { pidNamespace: "unknown" }, { token: "invalid" }, { platform: "another-platform" }]) {
+    const original = JSON.stringify({ ...owner, ...changed });
+    await fs.writeFile(path.join(lock, "owner.json"), original);
+    await assert.rejects(new Store(dir, { logger: quiet }).open(), /其他主机/);
+    assert.equal(await fs.readFile(path.join(lock, "owner.json"), "utf8"), original);
+  }
+});
+
+test("中文和空格数据路径可保存，公开目录及其链接不可用于数据或恢复", async (t) => {
+  const { root } = await fixture(t);
+  const dir = path.join(root, "我的计划 data");
+  const app = await createApp({ dataDir: dir, port: 0, logger: quiet });
+  try {
+    await app.store.save(0, sample());
+    assert.deepEqual((await app.store.read()).state, sample());
+  } finally { await app.close(); }
+  for (const unsafe of [ROOT, path.dirname(ROOT), path.join(ROOT, "assets"), path.join(ROOT, "ASSETS", "private-data")]) {
+    if (unsafe.includes("ASSETS") && process.platform !== "win32") continue;
+    await assert.rejects(new Store(unsafe, { logger: quiet }).open(), /私有目录/);
+  }
+  const junction = path.join(root, "public-link");
+  if (process.platform === "win32") await fs.symlink(path.join(ROOT, "assets"), junction, "junction");
+  else await fs.symlink(path.join(ROOT, "assets"), junction);
+  await assert.rejects(new Store(path.join(junction, "missing-child", "data"), { logger: quiet }).open(), /私有目录/);
 });
 
 test("旧格式备注迁移并保留，子任务经重启和离线恢复后不丢失", async (t) => {

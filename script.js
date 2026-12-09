@@ -764,14 +764,14 @@ function updateDataControls() {
   }));
   if (recoveryCandidates.some((candidate) => candidate.key === chosenKey)) recoverySelect.value = chosenKey;
   let message;
-  if (loading) message = "正在加载服务器数据…";
-  else if (!ready) message = saveError || "服务器数据尚未加载，暂不能编辑。";
-  else if (conflict) message = "保存冲突：服务器已有更新。当前修改已保留，请先导出，再重新加载。";
-  else if (recoveryCandidates.length) message = `发现 ${recoveryCandidates.length} 份未保存内容，请选择恢复，或保留服务器数据。`;
-  else if (saving) message = "正在保存到服务器…";
+  if (loading) message = "正在加载本机服务数据…";
+  else if (!ready) message = saveError || "本机服务数据尚未加载，暂不能编辑。";
+  else if (conflict) message = "保存冲突：本机服务已有更新。当前修改已保留，请先导出，再重新加载。";
+  else if (recoveryCandidates.length) message = `发现 ${recoveryCandidates.length} 份未保存内容，请选择恢复，或保留本机服务数据。`;
+  else if (saving) message = "正在保存到本机…";
   else if (saveError) message = `保存失败：${saveError}`;
   else if (dirty) message = "有修改尚未保存。";
-  else message = initialized ? "已保存到服务器" : "服务器尚无记录，可以新建或导入旧数据。";
+  else message = initialized ? "已保存到本机" : "本机服务尚无记录，可以新建或导入旧数据。";
   statusNode.textContent = message;
   statusNode.dataset.error = String(Boolean(saveError || conflict));
 }
@@ -785,7 +785,7 @@ async function requestState(method = "GET", body) {
   });
   let result;
   try { result = await response.json(); }
-  catch { throw new Error("服务器没有返回有效数据，请确认使用 npm start 启动后端。"); }
+  catch { throw new Error("本机服务没有返回有效数据，请确认使用 npm start 启动后端。"); }
   if (!response.ok) {
     const error = new Error(result.error || `请求失败 (${response.status})`);
     error.status = response.status;
@@ -795,7 +795,7 @@ async function requestState(method = "GET", body) {
   if (result.initialized === false && method === "GET" && result.revision === 0 && result.schemaVersion === PlanData.SCHEMA_VERSION) {
     return { ...result, state: PlanData.validateState(result.state) };
   }
-  if (result.initialized !== true) throw new Error("服务器返回的数据格式无效");
+  if (result.initialized !== true) throw new Error("本机服务返回的数据格式无效");
   return { initialized: true, ...PlanData.validateDocument(result) };
 }
 
@@ -874,7 +874,7 @@ function documentBodyDownload(link) {
 function importState(value) {
   if (!canEdit() || saving) return;
   const next = PlanData.parseImport(value);
-  if (!window.confirm(`将用 ${next.tasks.length} 个任务、${next.rewards.length} 个奖励、${next.totalEarnedPoints} 获得积分和 ${next.totalSpentPoints} 已花费积分替换当前数据，并保存到服务器。确定导入？`)) return;
+  if (!window.confirm(`将用 ${next.tasks.length} 个任务、${next.rewards.length} 个奖励、${next.totalEarnedPoints} 获得积分和 ${next.totalSpentPoints} 已花费积分替换当前数据，并保存到本机。确定导入？`)) return;
   state = next;
   persistState();
   render();
@@ -929,7 +929,7 @@ restorePendingBtn.addEventListener("click", () => {
   render();
 });
 discardPendingBtn.addEventListener("click", () => {
-  if (!ready || loading || !window.confirm("确定放弃这些本地未保存内容，并保留服务器记录？")) return;
+  if (!ready || loading || !window.confirm("确定放弃这些本地未保存内容，并保留本机服务记录？")) return;
   recoveryCandidates.forEach((candidate) => removeLocal(candidate.key));
   recoveryCandidates = [];
   updateDataControls();

@@ -54,7 +54,7 @@ async function fixture(t) {
     const document = window.document;
     return { window, document, downloads, status: () => document.getElementById("save-status").textContent,
       ready: () => until(() => !document.getElementById("task-title").disabled),
-      saved: () => until(() => document.getElementById("save-status").textContent === "已保存到服务器"),
+      saved: () => until(() => document.getElementById("save-status").textContent === "已保存到本机"),
       click: (selector) => document.querySelector(selector).click(),
       task(title = "任务", type = "single") {
         document.getElementById("task-title").value = title;
@@ -118,20 +118,20 @@ test("快速连续修改按版本顺序保存，失败可重试且有可导出�
   assert.equal(Object.keys(client.snapshotStorage()).filter((key) => key.startsWith("daily-plan-board:pending:")).length, 0);
 });
 
-test("两个页面冲突时保留本地修改，导出后重新加载服务器版本", async (t) => {
+test("两个页面冲突时保留本地修改，导出后重新加载本机服务版本", async (t) => {
   const { page, state } = await fixture(t);
   const first = await page(); const second = await page();
   await first.ready(); await second.ready();
-  first.task("服务器任务"); await first.saved();
+  first.task("本机服务任务"); await first.saved();
   second.task("本地冲突任务");
   await until(() => second.status().includes("保存冲突"));
-  assert.equal((await state()).state.tasks[0].title, "服务器任务");
+  assert.equal((await state()).state.tasks[0].title, "本机服务任务");
   assert.equal(second.document.querySelector(".title").textContent, "本地冲突任务");
   assert.equal(second.document.getElementById("task-title").disabled, true);
   second.click("#export-data");
   assert.equal(JSON.parse(await second.downloads[0].text()).state.tasks[0].title, "本地冲突任务");
   second.click("#reload-data"); await second.ready();
-  assert.equal(second.document.querySelector(".title").textContent, "服务器任务");
+  assert.equal(second.document.querySelector(".title").textContent, "本机服务任务");
 });
 
 test("v1 旧记录需显式迁移，保留原记录，已初始化的空状态不触发迁移", async (t) => {
@@ -152,7 +152,7 @@ test("v1 旧记录需显式迁移，保留原记录，已初始化的空状态�
   assert.equal((await state()).state.tasks.length, 0);
 });
 
-test("未保存内容可在重新打开后恢复，陈旧副本不会悄悄覆盖服务器", async (t) => {
+test("未保存内容可在重新打开后恢复，陈旧副本不会悄悄覆盖本机服务", async (t) => {
   const { page, app, state } = await fixture(t);
   const failing = await page({ intercept: async (request) => { if (request.method === "PUT") throw new Error("断网"); } });
   await failing.ready(); failing.task("恢复任务");
@@ -176,7 +176,7 @@ test("未保存内容可在重新打开后恢复，陈旧副本不会悄悄覆�
   assert.equal((await state()).state.tasks.length, 0);
 });
 
-test("导入文件校验后替换完整状态，本地存储不可用时仍可保存到服务器", async (t) => {
+test("导入文件校验后替换完整状态，本地存储不可用时仍可保存到本机", async (t) => {
   const { page, state } = await fixture(t);
   const client = await page({ storageBlocked: true });
   await client.ready();
@@ -192,7 +192,7 @@ test("导入文件校验后替换完整状态，本地存储不可用时仍可�
   assert.equal((await state()).state.tasks[0].title, "导入任务");
 });
 
-test("初次加载失败时保持只读，不向服务器提交空状态", async (t) => {
+test("初次加载失败时保持只读，不向本机服务提交空状态", async (t) => {
   const { page, state } = await fixture(t);
   const client = await page({ intercept: async () => { throw new Error("加载连接失败"); } });
   await until(() => client.status().includes("加载连接失败"));
@@ -202,7 +202,7 @@ test("初次加载失败时保持只读，不向服务器提交空状态", async
   assert.equal((await state()).initialized, false);
 });
 
-test("编辑、撤销完成、删除、清空和重置均保存到服务器", async (t) => {
+test("编辑、撤销完成、删除、清空和重置均保存到本机", async (t) => {
   const { page, state } = await fixture(t);
   const client = await page(); await client.ready();
   client.task("原任务"); client.click(".complete");
