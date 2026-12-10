@@ -29,6 +29,11 @@ const taskTodoError = document.getElementById("task-todo-error");
 const taskPointsInput = document.getElementById("task-points");
 const taskTypeInput = document.getElementById("task-type");
 const taskList = document.getElementById("task-list");
+const pendingTaskList = document.getElementById("pending-task-list");
+const completedTaskList = document.getElementById("completed-task-list");
+const completedTasksGroup = document.getElementById("completed-tasks");
+const pendingTaskCount = document.getElementById("pending-task-count");
+const completedTaskCount = document.getElementById("completed-task-count");
 const clearTasksBtn = document.getElementById("clear-tasks");
 const taskTemplate = document.getElementById("task-template");
 
@@ -296,15 +301,19 @@ function isTaskCompleted(task) {
 
 function renderTasks() {
   const expandedIds = new Set(Array.from(taskList.querySelectorAll(".task-card[open]"), (card) => card.dataset.taskId));
-  taskList.innerHTML = "";
+  pendingTaskList.replaceChildren();
+  completedTaskList.replaceChildren();
+  const completedCount = state.tasks.filter(isTaskCompleted).length;
+  const pendingCount = state.tasks.length - completedCount;
+  pendingTaskCount.textContent = String(pendingCount);
+  completedTaskCount.textContent = String(completedCount);
+  completedTasksGroup.hidden = completedCount === 0;
 
-  if (!state.tasks.length) {
-    taskList.append(createEmptyNode("还没有任务"));
-    return;
+  if (!pendingCount) {
+    pendingTaskList.append(createEmptyNode(state.tasks.length ? "暂无未完成任务" : "还没有任务"));
   }
 
-  const sortedTasks = [...state.tasks].sort((a, b) => Number(isTaskCompleted(a)) - Number(isTaskCompleted(b)));
-  for (const task of sortedTasks) {
+  for (const task of state.tasks) {
     const node = taskTemplate.content.firstElementChild.cloneNode(true);
     node.dataset.taskId = task.id;
     node.open = expandedIds.has(task.id);
@@ -376,7 +385,7 @@ function renderTasks() {
       render();
     });
 
-    taskList.append(node);
+    (hasStamp ? completedTaskList : pendingTaskList).append(node);
   }
 }
 

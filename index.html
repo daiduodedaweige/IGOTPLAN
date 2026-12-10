@@ -192,7 +192,27 @@
             <h2 id="task-list-title">我的任务</h2>
             <button id="clear-tasks" class="ghost mini-ghost" type="button">清空任务</button>
           </div>
-          <div id="task-list" class="list" aria-live="polite"></div>
+          <div id="task-list" class="list" aria-live="polite">
+            <section aria-labelledby="pending-tasks-title">
+              <div class="task-group-heading">
+                <h3 id="pending-tasks-title">未完成</h3>
+                <span id="pending-task-count" class="task-group-count">0</span>
+              </div>
+              <div id="pending-task-list" class="list"></div>
+            </section>
+            <details id="completed-tasks" class="completed-tasks" hidden>
+              <summary class="completed-tasks-toggle">
+                <span class="completed-tasks-label">
+                  已完成
+                  <span id="completed-task-count" class="task-group-count">0</span>
+                </span>
+                <svg class="completed-tasks-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </summary>
+              <div id="completed-task-list" class="list"></div>
+            </details>
+          </div>
         </section>
 
         <section class="panel" aria-labelledby="reward-list-title">

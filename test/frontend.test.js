@@ -466,3 +466,93 @@ test("任务卡片独立折叠，子任务和任务编辑后保留展开状态",
   await reopened.ready();
   assert.ok(Array.from(reopened.document.querySelectorAll(".task-card")).every((node) => !node.open));
 });
+
+test("未完成任务始终在前，已完成分组默认收起且编辑后保留展开状态", async (t) => {
+  const { page, state } = await fixture(t);
+  const client = await page();
+  await client.ready();
+  const { document: d, window: w } = client;
+  const group = d.getElementById("completed-tasks");
+  const titles = (list) => Array.from(d.querySelectorAll(`${list} .title`), (node) => node.textContent);
+  assert.equal(group.hidden, true);
+  assert.equal(d.getElementById("pending-task-count").textContent, "0");
+  assert.equal(d.querySelector("#pending-task-list .empty").textContent, "还没有任务");
+
+  client.task("先创建的未完成任务");
+  client.task("已完成任务");
+  await client.saved();
+  client.click("#pending-task-list .complete");
+  await client.saved();
+  assert.deepEqual(titles("#pending-task-list"), ["先创建的未完成任务"]);
+  assert.deepEqual(titles("#completed-task-list"), ["已完成任务"]);
+  assert.equal(d.getElementById("pending-task-count").textContent, "1");
+  assert.equal(d.getElementById("completed-task-count").textContent, "1");
+  assert.equal(group.hidden, false);
+  assert.equal(group.open, false);
+
+  const beforeToggle = await state();
+  client.click("#completed-tasks > summary");
+  assert.equal(group.open, true);
+  client.click("#completed-tasks > summary");
+  assert.equal(group.open, false);
+  assert.deepEqual(await state(), beforeToggle, "折叠分组不修改任务数据或保存版本");
+
+  client.click("#completed-tasks > summary");
+  client.click("#completed-task-list .task-card > summary");
+  w.prompt = () => "已完成任务改名";
+  client.click("#completed-task-list .rename-task");
+  await client.saved();
+  assert.equal(group.open, true, "编辑后保持已完成分组展开");
+  assert.equal(d.querySelector("#completed-task-list .task-card").open, true);
+  client.task("新建未完成任务");
+  await client.saved();
+  assert.deepEqual(titles("#pending-task-list"), ["新建未完成任务", "先创建的未完成任务"]);
+  assert.equal(group.open, true, "新增任务后保持已完成分组展开");
+
+  client.click("#completed-tasks > summary");
+  client.click("#pending-task-list .complete");
+  await client.saved();
+  assert.equal(group.open, false, "完成其他任务后仍保持分组折叠");
+  assert.equal(d.getElementById("completed-task-count").textContent, "2");
+  assert.deepEqual(titles("#completed-task-list"), ["新建未完成任务", "已完成任务改名"]);
+
+  const reopened = await page();
+  await reopened.ready();
+  assert.equal(reopened.document.getElementById("completed-tasks").open, false);
+  assert.equal(reopened.document.getElementById("completed-task-count").textContent, "2");
+  assert.equal(reopened.document.getElementById("pending-task-count").textContent, "1");
+});
+
+test("全部完成时提示无待办，恢复和删除任务后同步更新分组", async (t) => {
+  const { page } = await fixture(t);
+  const client = await page();
+  await client.ready();
+  const { document: d } = client;
+  client.task("最后一项任务");
+  await client.saved();
+  client.click("#pending-task-list .task-card > summary");
+  client.click("#pending-task-list .complete");
+  await client.saved();
+  assert.equal(d.getElementById("pending-task-count").textContent, "0");
+  assert.equal(d.querySelector("#pending-task-list .empty").textContent, "暂无未完成任务");
+  assert.equal(d.getElementById("completed-task-count").textContent, "1");
+
+  client.click("#completed-tasks > summary");
+  client.click("#completed-task-list .complete");
+  await client.saved();
+  assert.equal(d.getElementById("completed-tasks").hidden, true);
+  assert.equal(d.getElementById("completed-task-count").textContent, "0");
+  assert.equal(d.getElementById("pending-task-count").textContent, "1");
+  assert.equal(d.querySelector("#pending-task-list .empty"), null);
+  assert.equal(d.querySelector("#pending-task-list .title").textContent, "最后一项任务");
+  assert.equal(d.querySelector("#pending-task-list .task-card").open, true, "恢复后保留任务卡片展开状态");
+
+  client.click("#pending-task-list .complete");
+  await client.saved();
+  client.click("#completed-task-list .danger");
+  await client.saved();
+  assert.equal(d.getElementById("completed-tasks").hidden, true);
+  assert.equal(d.getElementById("completed-task-count").textContent, "0");
+  assert.equal(d.getElementById("pending-task-count").textContent, "0");
+  assert.equal(d.querySelector("#pending-task-list .empty").textContent, "还没有任务");
+});

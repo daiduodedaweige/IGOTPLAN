@@ -344,6 +344,7 @@ h2 {
 
 .creation-chevron,
 .task-card-chevron,
+.completed-tasks-chevron,
 .data-menu-chevron {
   flex-shrink: 0;
   color: var(--accent);
@@ -352,6 +353,7 @@ h2 {
 
 .creation-panel[open] .creation-chevron,
 .task-card[open] .task-card-chevron,
+.completed-tasks[open] > .completed-tasks-toggle .completed-tasks-chevron,
 .data-menu[open] .data-menu-chevron {
   transform: rotate(180deg);
 }
@@ -414,6 +416,7 @@ button:disabled {
 button:focus-visible,
 .creation-toggle:focus-visible,
 .task-card-toggle:focus-visible,
+.completed-tasks-toggle:focus-visible,
 .data-menu-toggle:focus-visible,
 a:focus-visible,
 input:focus-visible,
@@ -452,6 +455,62 @@ textarea::placeholder {
   margin-top: 0.8rem;
   display: grid;
   gap: 0.85rem;
+}
+
+.task-group-heading,
+.completed-tasks-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.task-group-heading h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--accent);
+}
+
+.task-group-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.6rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  background: var(--tag-bg);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.completed-tasks {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+}
+
+.completed-tasks-toggle {
+  min-height: 44px;
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.completed-tasks-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.completed-tasks-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.completed-tasks:not([open]) > .list {
+  display: none;
 }
 
 .summary-panel {
