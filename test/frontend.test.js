@@ -67,6 +67,27 @@ async function fixture(t) {
   return { app, page, state: async () => (await fetch(origin + "/api/state", { headers: { Authorization: authorization } })).json() };
 }
 
+test("用量导航只提供灵算和 AIXyushi 的新标签页链接，页面不再显示旧入口", async (t) => {
+  const dom = await JSDOM.fromFile(path.join(ROOT, "index.html"));
+  t.after(() => dom.window.close());
+  const { document } = dom.window;
+  const nav = document.querySelector("aside.usage-panel .usage-links");
+  assert.ok(nav);
+  assert.equal(nav.querySelectorAll("a").length, 2);
+  for (const [label, href] of [
+    ["灵算 Dashboard", "https://www.lingsuan.si/dashboard"],
+    ["AIXyushi Models", "https://aixyushi.com/dashboard/models"],
+  ]) {
+    const link = nav.querySelector(`a.link-button[href="${href}"]`);
+    assert.ok(link, `缺少用量链接 ${href}`);
+    assert.equal(link.textContent.trim(), label);
+    assert.equal(link.getAttribute("target"), "_blank");
+    assert.equal(link.getAttribute("rel"), "noreferrer noopener");
+  }
+  assert.equal(document.querySelector('a[href*="i.ai901.top" i]'), null);
+  assert.doesNotMatch(document.body.textContent, /JW_PROXY/i);
+});
+
 test("加载完成前禁止编辑，长期任务、奖励、积分在新页面中保留", async (t) => {
   const { page, state } = await fixture(t);
   let release;
